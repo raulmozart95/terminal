@@ -40,30 +40,32 @@ def acoes():
             if math.isnan(preco) or not ant:
                 raise ValueError("sem preço")
             saida.append({"cod": cod, "nome": nome, "preco": preco, "var": (preco / ant - 1) * 100,
-                          "data": h.index[-1].strftime("%d/%m"),
-                          "hist": [round(float(x), 2) for x in h],
-                          "dias": [d.strftime("%d/%m") for d in h.index]})
+                          "data": h.index[-1].strftime("%d/%m")})
         except Exception as e:
             print(f"FALHA {cod}: {e}")
     return saida
 
 
 def intraday():
-    """Barras de minutos; o arquivo é gerado a cada execução e não vai para o git."""
+    """Velas [data, abertura, máxima, mínima, fechamento, volume]. Não vai para o git."""
     import yfinance as yf
-    janelas = {"2m": "1d", "5m": "2d", "15m": "5d", "30m": "10d", "60m": "1mo"}
+    janelas = {"2m": "1d", "5m": "2d", "15m": "5d", "30m": "10d", "60m": "1mo", "1d": "5y"}
     saida = {}
     for cod in ACOES:
         saida[cod] = {}
         for intervalo, periodo in janelas.items():
             try:
-                h = yf.Ticker(cod + ".SA").history(period=periodo, interval=intervalo,
-                                                   auto_adjust=False)["Close"].dropna()
-                h.index = h.index.tz_convert("America/Maceio")
-                saida[cod][intervalo] = [[t.strftime("%d/%m %H:%M"), round(float(v), 2)] for t, v in h.items()]
+                h = yf.Ticker(cod + ".SA").history(period=periodo, interval=intervalo, auto_adjust=False)
+                h = h[["Open", "High", "Low", "Close", "Volume"]].dropna()
+                if intervalo == "1d":
+                    fmt = "%d/%m/%y"
+                else:
+                    fmt, h.index = "%d/%m %H:%M", h.index.tz_convert("America/Maceio")
+                saida[cod][intervalo] = [[t.strftime(fmt)] + [round(float(x), 2) for x in r[:4]] + [int(r[4])]
+                                         for t, r in zip(h.index, h.values)]
             except Exception as e:
                 print(f"FALHA {cod} {intervalo}: {e}")
-    ARQ.with_name("intraday.json").write_text(json.dumps(saida), encoding="utf-8")
+    ARQ.with_name("intraday.json").write_text(json.dumps(saida, separators=(",", ":")), encoding="utf-8")
 
 
 def main():

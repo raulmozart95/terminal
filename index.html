@@ -16,8 +16,9 @@ small{color:#888}.grade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .linha{display:grid;grid-template-columns:62px 1fr 68px 78px;gap:6px;width:100%;padding:9px 4px;background:none;border:0;border-bottom:1px solid #262624;color:inherit;font:inherit;text-align:left}
 .linha span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.linha span:nth-child(n+3){text-align:right}
 .linha.sel{background:#ffb21e;color:#111}.alta{color:#3fd0a8}.baixa{color:#ff7a68}.sel .alta,.sel .baixa{color:#111}
-svg{width:100%;height:180px;background:#171715;touch-action:pan-y}
-#per{display:flex;gap:4px;margin-bottom:6px}#per button{flex:1;padding:9px 0;background:#171715;color:#999;border:0;font:inherit}#per button.sel{background:#ffb21e;color:#111}#aviso{color:#ff7a68}
+svg{display:block;width:100%;background:#171715;touch-action:pan-y;font:10px ui-monospace,Menlo,monospace}
+.botoes{display:flex;gap:4px;margin-bottom:6px}.botoes button{flex:1;padding:9px 0;background:#171715;color:#999;border:0;border-radius:8px;font:13px ui-monospace,Menlo,monospace}.botoes button.sel{background:#ffb21e;color:#111}
+#resumo{font-size:22px;margin:4px 0 8px}#resumo span{font-size:14px;margin-left:10px}#stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;margin-top:8px}#stats div{display:flex;justify-content:space-between}#aviso{color:#ff7a68}
 </style>
 </head>
 <body>
@@ -27,31 +28,65 @@ svg{width:100%;height:180px;background:#171715;touch-action:pan-y}
 <h2>INDICADORES</h2><div class="grade" id="ind"></div>
 <h2 id="tfocus">MERCADO ESPERA (FOCUS)</h2><div class="grade" id="focus"></div>
 <h2>AÇÕES</h2><div id="lista"></div>
-<h2 id="tgraf">GRÁFICO</h2><div id="per"></div><svg id="graf" viewBox="0 0 600 160" preserveAspectRatio="none"></svg><small id="faixa"></small>
+<h2 id="tgraf">GRÁFICO</h2><div id="resumo"></div>
+<div class="botoes" id="tipo"></div><div class="botoes" id="per"></div>
+<svg id="graf" viewBox="0 0 360 240"></svg><small id="faixa"></small><div id="stats"></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const n=(v,c=2)=>v.toLocaleString('pt-BR',{minimumFractionDigits:c,maximumFractionDigits:c});
 const card=(t,v,d)=>`<div class="card"><small>${t}</small><b>${v}</b><small>${d||''}</small></div>`;
 let dados,sel;
-const PER={'2m':'2 min','5m':'5 min','15m':'15 min','30m':'30 min','60m':'60 min','1d':'Diário'};
-let per='15m',intra={},serie=[],resumo='';
+const VELA={'2m':'2m','5m':'5m','15m':'15m','30m':'30m','60m':'60m','1d':'Diário'};
+const LINHA={'1D':0,'1S':0,'1M':1,'3M':3,'6M':6,'1A':12,'2A':24,'5A':60};
+let tipo='vela',iv='1d',faixa='6M',intra={},serie=[],rodape='';
+const dia=t=>{const [d,m,a]=t.split('/');return new Date(2000+ +a,m-1,+d)};
+function dadosLinha(s){
+  if(faixa==='1D'){const x=s['5m']||[],u=x.at(-1)?.[0].slice(0,5);return x.filter(v=>v[0].startsWith(u))}
+  if(faixa==='1S')return s['15m']||[];
+  const d=s['1d']||[];if(!d.length)return d;
+  const ini=dia(d.at(-1)[0]);ini.setMonth(ini.getMonth()-LINHA[faixa]);
+  return d.filter(v=>dia(v[0])>=ini);
+}
+const botoes=(id,itens,atual)=>$(id).innerHTML=Object.entries(itens).map(([k,t])=>`<button data-k="${k}" class="${k===atual?'sel':''}">${t}</button>`).join('');
 function grafico(){
   const a=dados.acoes.find(x=>x.cod===sel); if(!a)return;
-  $('per').innerHTML=Object.entries(PER).map(([k,t])=>`<button data-p="${k}" class="${k===per?'sel':''}">${t.replace(' min','m')}</button>`).join('');
-  $('tgraf').textContent=`${a.cod} · ${PER[per].toUpperCase()}`;
-  serie=per==='1d'?a.hist.map((v,i)=>[a.dias?.[i]||'',v]):(intra[a.cod]?.[per]||[]);
-  if(!serie.length){$('graf').innerHTML='';$('faixa').textContent='Sem dados para este período.';return}
-  const h=serie.map(x=>x[1]),min=Math.min(...h),max=Math.max(...h),r=max-min||1,w=600/h.length;
-  $('graf').innerHTML=h.map((v,i)=>{const y=150-(v-min)/r*135;
-    return `<rect x="${(i*w).toFixed(2)}" y="${y.toFixed(1)}" width="${(w*.75).toFixed(2)}" height="${(160-y).toFixed(1)}" fill="${i&&v<h[i-1]?'#ff7a68':'#3fd0a8'}"/>`}).join('');
-  resumo=`${serie[0][0]} a ${serie.at(-1)[0]} · mín ${n(min)} · máx ${n(max)}`;
-  $('faixa').textContent=resumo;
+  const s=intra[a.cod]||{},vela=tipo==='vela';
+  botoes('tipo',{vela:'Candle',linha:'Linha'},tipo);
+  botoes('per',vela?VELA:Object.fromEntries(Object.keys(LINHA).map(k=>[k,k])),vela?iv:faixa);
+  $('tgraf').textContent=`${a.cod} · ${a.nome.toUpperCase()}`;
+  serie=vela?(s[iv]||[]).slice(-48):dadosLinha(s);
+  if(!serie.length){$('graf').innerHTML='';$('resumo').textContent='';$('stats').innerHTML='';$('faixa').textContent='Sem dados para este período.';return}
+  const W=312,H=216,N=serie.length;
+  let min=Math.min(...serie.map(v=>vela?v[3]:v[4])),max=Math.max(...serie.map(v=>vela?v[2]:v[4]));
+  const folga=(max-min)*.06||max*.01;min-=folga;max+=folga;
+  const y=v=>(H-(v-min)/(max-min)*H).toFixed(1),x=i=>((i+.5)*W/N).toFixed(2);
+  const ult=serie.at(-1)[4],base=vela?serie.at(-1)[1]:serie[0][4],cor=ult>=base?'#3fd0a8':'#ff7a68';
+  let g='';
+  for(let k=0;k<5;k++){const v=min+(max-min)*(k+.5)/5;g+=`<path d="M0 ${y(v)}H${W}" stroke="#2c2c29"/><text x="${W+6}" y="${+y(v)+3}" fill="#888">${n(v)}</text>`}
+  for(let k=0;k<4;k++){const i=Math.floor((k+.5)*N/4),t=serie[i][0];
+    const r=t.includes(':')?(faixa==='1S'&&!vela?t.slice(0,5):t.slice(6)):(N>260?t.slice(3):t.slice(0,5));
+    g+=`<text x="${x(i)}" y="233" text-anchor="middle" fill="#888">${r}</text>`}
+  if(vela){const w=W/N*.7;
+    g+=serie.map((v,i)=>{const c=v[4]>=v[1]?'#3fd0a8':'#ff7a68',top=Math.max(v[1],v[4]),bot=Math.min(v[1],v[4]);
+      return `<path d="M${x(i)} ${y(v[2])}V${y(v[3])}" stroke="${c}"/><rect x="${(x(i)-w/2).toFixed(2)}" y="${y(top)}" width="${w.toFixed(2)}" height="${Math.max(1,y(bot)-y(top)).toFixed(1)}" fill="${c}"/>`}).join('');
+  }else{
+    const p=serie.map((v,i)=>`${x(i)},${y(v[4])}`).join(' ');
+    g+=`<linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${cor}" stop-opacity=".45"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></linearGradient><polygon points="${x(0)},${H} ${p} ${x(N-1)},${H}" fill="url(#gr)"/><polyline points="${p}" fill="none" stroke="${cor}" stroke-width="1.8"/>`;
+  }
+  g+=`<path d="M0 ${y(ult)}H${W}" stroke="${cor}" stroke-dasharray="5 4"/><rect x="${W+2}" y="${y(ult)-8}" width="46" height="16" rx="3" fill="${cor}"/><text x="${W+6}" y="${+y(ult)+3}" fill="#111">${n(ult)}</text>`;
+  $('graf').innerHTML=g;
+  const varia=vela?a.var:(ult/serie[0][4]-1)*100;
+  $('resumo').innerHTML=`R$ ${n(vela?a.preco:ult)}<span class="${varia<0?'baixa':'alta'}">${varia>0?'+':''}${n(varia)}% ${vela?'no dia':'em '+faixa}</span>`;
+  rodape=`${serie[0][0]} a ${serie.at(-1)[0]}`;$('faixa').textContent=rodape;
+  const d=(s['1d']||[]).at(-1);
+  $('stats').innerHTML=d?[['Abertura',n(d[1])],['Alta',n(d[2])],['Baixa',n(d[3])],['Volume',n(d[5]/1e6)+' mi']].map(([t,v])=>`<div><small>${t}</small><span>${v}</span></div>`).join(''):'';
 }
-$('per').onclick=e=>{const b=e.target.closest('[data-p]');if(b){per=b.dataset.p;grafico()}};
+$('tipo').onclick=e=>{const b=e.target.closest('[data-k]');if(b){tipo=b.dataset.k;grafico()}};
+$('per').onclick=e=>{const b=e.target.closest('[data-k]');if(b){if(tipo==='vela')iv=b.dataset.k;else faixa=b.dataset.k;grafico()}};
 const toque=e=>{if(!serie.length)return;const c=$('graf').getBoundingClientRect();
-  const i=Math.max(0,Math.min(serie.length-1,Math.floor((e.clientX-c.left)/c.width*serie.length)));
-  $('faixa').textContent=`${serie[i][0]} · R$ ${n(serie[i][1])}`};
+  const i=Math.max(0,Math.min(serie.length-1,Math.floor((e.clientX-c.left)/c.width*360/312*serie.length))),v=serie[i];
+  $('faixa').textContent=tipo==='vela'?`${v[0]} · A ${n(v[1])} · Máx ${n(v[2])} · Mín ${n(v[3])} · F ${n(v[4])}`:`${v[0]} · R$ ${n(v[4])}`};
 $('graf').onpointerdown=toque;$('graf').onpointermove=toque;
 function desenhar(){
   const d=dados,i=[];
