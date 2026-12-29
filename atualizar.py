@@ -12,20 +12,10 @@ HOJE = datetime.now(ZoneInfo("America/Maceio"))
 
 def serie_bcb(codigo):
     from bcb import sgs
-    df = sgs.get({"v": codigo}, last=1)
+    # limita a hoje: a Selic meta tem datas futuras na série
+    df = sgs.get({"v": codigo}, start=(HOJE - timedelta(days=120)).strftime("%Y-%m-%d"),
+                 end=HOJE.strftime("%Y-%m-%d")).dropna()
     return {"valor": float(df["v"].iloc[-1]), "data": df.index[-1].strftime("%d/%m")}
-
-
-def dolar():
-    from bcb import PTAX
-    ep = PTAX().get_endpoint("CotacaoDolarPeriodo")
-    df = ep.query().parameters(
-        dataInicial=(HOJE - timedelta(days=15)).strftime("%m/%d/%Y"),
-        dataFinalCotacao=HOJE.strftime("%m/%d/%Y")).collect()
-    df = df.sort_values("dataHoraCotacao")
-    u = df.iloc[-1]
-    d = str(u["dataHoraCotacao"])[:10]
-    return {"valor": float(u["cotacaoVenda"]), "data": f"{d[8:10]}/{d[5:7]}"}
 
 
 def focus():
@@ -61,7 +51,7 @@ def main():
     antigo = json.loads(ARQ.read_text(encoding="utf-8")) if ARQ.exists() else {}
     novo, falhas = dict(antigo), []
     fontes = {"selic": lambda: serie_bcb(432), "ipca12": lambda: serie_bcb(13522),
-              "dolar": dolar, "focus": focus}
+              "dolar": lambda: serie_bcb(1), "focus": focus}
     for chave, fn in fontes.items():
         try:
             novo[chave] = fn()
