@@ -16,7 +16,8 @@ small{color:#888}.grade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .linha{display:grid;grid-template-columns:62px 1fr 68px 78px;gap:6px;width:100%;padding:9px 4px;background:none;border:0;border-bottom:1px solid #262624;color:inherit;font:inherit;text-align:left}
 .linha span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.linha span:nth-child(n+3){text-align:right}
 .linha.sel{background:#ffb21e;color:#111}.alta{color:#3fd0a8}.baixa{color:#ff7a68}.sel .alta,.sel .baixa{color:#111}
-svg{width:100%;height:160px;background:#171715}#aviso{color:#ff7a68}
+svg{width:100%;height:180px;background:#171715;touch-action:pan-y}
+#per{display:flex;gap:4px;margin-bottom:6px}#per button{flex:1;padding:9px 0;background:#171715;color:#999;border:0;font:inherit}#per button.sel{background:#ffb21e;color:#111}#aviso{color:#ff7a68}
 </style>
 </head>
 <body>
@@ -26,21 +27,32 @@ svg{width:100%;height:160px;background:#171715}#aviso{color:#ff7a68}
 <h2>INDICADORES</h2><div class="grade" id="ind"></div>
 <h2 id="tfocus">MERCADO ESPERA (FOCUS)</h2><div class="grade" id="focus"></div>
 <h2>AÇÕES</h2><div id="lista"></div>
-<h2 id="tgraf">GRÁFICO 6 MESES</h2><svg id="graf" viewBox="0 0 600 160" preserveAspectRatio="none"></svg><small id="faixa"></small>
+<h2 id="tgraf">GRÁFICO</h2><div id="per"></div><svg id="graf" viewBox="0 0 600 160" preserveAspectRatio="none"></svg><small id="faixa"></small>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const n=(v,c=2)=>v.toLocaleString('pt-BR',{minimumFractionDigits:c,maximumFractionDigits:c});
 const card=(t,v,d)=>`<div class="card"><small>${t}</small><b>${v}</b><small>${d||''}</small></div>`;
 let dados,sel;
+const PER={'2m':'2 min','5m':'5 min','15m':'15 min','30m':'30 min','60m':'60 min','1d':'Diário'};
+let per='15m',intra={},serie=[],resumo='';
 function grafico(){
   const a=dados.acoes.find(x=>x.cod===sel); if(!a)return;
-  const h=a.hist,min=Math.min(...h),max=Math.max(...h),r=max-min||1;
-  const p=h.map((v,i)=>`${(i/(h.length-1||1)*600).toFixed(1)},${(150-(v-min)/r*140).toFixed(1)}`).join(' ');
-  $('graf').innerHTML=`<polygon points="0,160 ${p} 600,160" fill="#ffb21e44"/><polyline points="${p}" fill="none" stroke="#ffb21e" stroke-width="2"/>`;
-  $('tgraf').textContent=`${a.cod} · 6 MESES`;
-  $('faixa').textContent=`mín ${n(min)} · máx ${n(max)}`;
+  $('per').innerHTML=Object.entries(PER).map(([k,t])=>`<button data-p="${k}" class="${k===per?'sel':''}">${t.replace(' min','m')}</button>`).join('');
+  $('tgraf').textContent=`${a.cod} · ${PER[per].toUpperCase()}`;
+  serie=per==='1d'?a.hist.map((v,i)=>[a.dias?.[i]||'',v]):(intra[a.cod]?.[per]||[]);
+  if(!serie.length){$('graf').innerHTML='';$('faixa').textContent='Sem dados para este período.';return}
+  const h=serie.map(x=>x[1]),min=Math.min(...h),max=Math.max(...h),r=max-min||1,w=600/h.length;
+  $('graf').innerHTML=h.map((v,i)=>{const y=150-(v-min)/r*135;
+    return `<rect x="${(i*w).toFixed(2)}" y="${y.toFixed(1)}" width="${(w*.75).toFixed(2)}" height="${(160-y).toFixed(1)}" fill="${i&&v<h[i-1]?'#ff7a68':'#3fd0a8'}"/>`}).join('');
+  resumo=`${serie[0][0]} a ${serie.at(-1)[0]} · mín ${n(min)} · máx ${n(max)}`;
+  $('faixa').textContent=resumo;
 }
+$('per').onclick=e=>{const b=e.target.closest('[data-p]');if(b){per=b.dataset.p;grafico()}};
+const toque=e=>{if(!serie.length)return;const c=$('graf').getBoundingClientRect();
+  const i=Math.max(0,Math.min(serie.length-1,Math.floor((e.clientX-c.left)/c.width*serie.length)));
+  $('faixa').textContent=`${serie[i][0]} · R$ ${n(serie[i][1])}`};
+$('graf').onpointerdown=toque;$('graf').onpointermove=toque;
 function desenhar(){
   const d=dados,i=[];
   if(d.selic)i.push(card('Selic meta',n(d.selic.valor)+'%',d.selic.data));
@@ -58,7 +70,8 @@ function desenhar(){
   grafico();
 }
 $('lista').onclick=e=>{const b=e.target.closest('[data-c]');if(b){sel=b.dataset.c;desenhar()}};
-const carregar=()=>fetch('dados.json?t='+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{dados=d;desenhar()}).catch(()=>$('hora').textContent='Não consegui ler dados.json. Rode o workflow.');
+const ler=f=>fetch(f+'?t='+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()});
+const carregar=()=>Promise.all([ler('dados.json'),ler('intraday.json').catch(()=>({}))]).then(([d,i])=>{dados=d;intra=i;desenhar()}).catch(()=>$('hora').textContent='Não consegui ler dados.json. Rode o workflow.');
 carregar();document.addEventListener('visibilitychange',()=>{if(!document.hidden)carregar()});
 </script>
 </body>
