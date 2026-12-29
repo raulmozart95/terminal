@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Terminal">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Terminal de Mercado</title>
+<style>
+body{margin:0;background:#0d0d0c;color:#eee;font:15px ui-monospace,Menlo,monospace;padding:env(safe-area-inset-top) 0 24px}
+main{max-width:640px;margin:auto;padding:12px}
+h1{font-size:16px;color:#ffb21e;margin:4px 0}h2{font-size:12px;color:#999;margin:18px 0 6px}
+small{color:#888}.grade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card{background:#171715;border-left:3px solid #ffb21e;padding:8px}.card b{display:block;font-size:20px}
+.linha{display:grid;grid-template-columns:62px 1fr 68px 78px;gap:6px;width:100%;padding:9px 4px;background:none;border:0;border-bottom:1px solid #262624;color:inherit;font:inherit;text-align:left}
+.linha span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.linha span:nth-child(n+3){text-align:right}
+.linha.sel{background:#ffb21e;color:#111}.alta{color:#3fd0a8}.baixa{color:#ff7a68}.sel .alta,.sel .baixa{color:#111}
+svg{width:100%;height:160px;background:#171715}#aviso{color:#ff7a68}
+</style>
+</head>
+<body>
+<main>
+<h1>TERMINAL DE MERCADO</h1>
+<small id="hora">carregando…</small><div id="aviso"></div>
+<h2>INDICADORES</h2><div class="grade" id="ind"></div>
+<h2 id="tfocus">MERCADO ESPERA (FOCUS)</h2><div class="grade" id="focus"></div>
+<h2>AÇÕES</h2><div id="lista"></div>
+<h2 id="tgraf">GRÁFICO 6 MESES</h2><svg id="graf" viewBox="0 0 600 160" preserveAspectRatio="none"></svg><small id="faixa"></small>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const n=(v,c=2)=>v.toLocaleString('pt-BR',{minimumFractionDigits:c,maximumFractionDigits:c});
+const card=(t,v,d)=>`<div class="card"><small>${t}</small><b>${v}</b><small>${d||''}</small></div>`;
+let dados,sel;
+function grafico(){
+  const a=dados.acoes.find(x=>x.cod===sel); if(!a)return;
+  const h=a.hist,min=Math.min(...h),max=Math.max(...h),r=max-min||1;
+  const p=h.map((v,i)=>`${(i/(h.length-1||1)*600).toFixed(1)},${(150-(v-min)/r*140).toFixed(1)}`).join(' ');
+  $('graf').innerHTML=`<polygon points="0,160 ${p} 600,160" fill="#ffb21e44"/><polyline points="${p}" fill="none" stroke="#ffb21e" stroke-width="2"/>`;
+  $('tgraf').textContent=`${a.cod} · 6 MESES`;
+  $('faixa').textContent=`mín ${n(min)} · máx ${n(max)}`;
+}
+function desenhar(){
+  const d=dados,i=[];
+  if(d.selic)i.push(card('Selic meta',n(d.selic.valor)+'%',d.selic.data));
+  if(d.ipca12)i.push(card('IPCA 12 meses',n(d.ipca12.valor)+'%','ref. '+d.ipca12.data.slice(3)));
+  if(d.dolar)i.push(card('Dólar PTAX venda','R$ '+n(d.dolar.valor,4),d.dolar.data));
+  $('ind').innerHTML=i.join('');
+  if(d.focus){
+    $('tfocus').textContent=`MERCADO ESPERA PARA ${d.focus.ano} (FOCUS)`;
+    $('focus').innerHTML=Object.entries(d.focus.itens).map(([k,v])=>card(k,k==='Câmbio'?'R$ '+n(v):n(v)+'%')).join('');
+  }
+  sel=sel||d.acoes[0]?.cod;
+  $('lista').innerHTML=d.acoes.map(a=>`<button class="linha ${a.cod===sel?'sel':''}" data-c="${a.cod}"><span>${a.cod}</span><span>${a.nome}<br><small>${a.data}</small></span><span>${n(a.preco)}</span><span class="${a.var<0?'baixa':'alta'}">${a.var<0?'▼':'▲'} ${n(Math.abs(a.var))}%</span></button>`).join('');
+  $('hora').textContent=`Atualizado em ${d.gerado} · cotações com atraso`;
+  $('aviso').textContent=d.falhas?.length?`Sem atualização: ${d.falhas.join(', ')} (mostrando o último valor)`:'';
+  grafico();
+}
+$('lista').onclick=e=>{const b=e.target.closest('[data-c]');if(b){sel=b.dataset.c;desenhar()}};
+const carregar=()=>fetch('dados.json?t='+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{dados=d;desenhar()}).catch(()=>$('hora').textContent='Não consegui ler dados.json. Rode o workflow.');
+carregar();document.addEventListener('visibilitychange',()=>{if(!document.hidden)carregar()});
+</script>
+</body>
+</html>
